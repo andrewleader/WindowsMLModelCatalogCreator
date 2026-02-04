@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Windows ML Model Catalog Creator</title>
+  <link rel="stylesheet" href="/src/styles.css">
+</head>
+<body>
+  <div class="app-container">
+    <!-- Sidebar -->
+    <aside class="sidebar">
+      <div class="sidebar-header">
+        <h1>📦 Catalog Creator</h1>
+        <p class="subtitle">Windows ML Model Catalogs</p>
+      </div>
+      
+      <button id="new-catalog-btn" class="btn btn-primary btn-full">
+        <span class="icon">+</span> New Catalog
+      </button>
+      
+      <div class="catalog-list" id="catalog-list">
+        <!-- Catalog items will be rendered here -->
+      </div>
+      
+      <div class="sidebar-footer">
+        <button id="import-btn" class="btn btn-secondary btn-small">Import JSON</button>
+        <input type="file" id="import-file" accept=".json" hidden>
+      </div>
+    </aside>
+    
+    <!-- Main Content -->
+    <main class="main-content">
+      <!-- Welcome Screen (shown when no catalog selected) -->
+      <div id="welcome-screen" class="welcome-screen">
+        <div class="welcome-content">
+          <h2>👋 Welcome to Windows ML Model Catalog Creator</h2>
+          <p>Create and manage your machine learning model catalogs for Windows ML.</p>
+          <ul class="feature-list">
+            <li>📝 Create catalogs with a visual editor or raw JSON</li>
+            <li>💾 Your work is saved locally in your browser</li>
+            <li>📋 Generate C# code samples for your models</li>
+          </ul>
+          <button id="welcome-new-btn" class="btn btn-primary btn-large">
+            Create Your First Catalog
+          </button>
+        </div>
+      </div>
+      
+      <!-- Catalog Editor (hidden initially) -->
+      <div id="catalog-editor" class="catalog-editor hidden">
+        <!-- Catalog Header -->
+        <div class="editor-header">
+          <input type="text" id="catalog-name" class="catalog-name-input" placeholder="Catalog Name" value="My Model Catalog">
+          <div class="header-actions">
+            <button id="export-btn" class="btn btn-secondary">
+              <span class="icon">⬇️</span> Export JSON
+            </button>
+            <button id="delete-catalog-btn" class="btn btn-danger">
+              <span class="icon">🗑️</span> Delete
+            </button>
+          </div>
+        </div>
+        
+        <!-- Catalog URL Input -->
+        <div class="catalog-url-section">
+          <label for="catalog-url">Catalog URL (where this JSON will be hosted):</label>
+          <input type="url" id="catalog-url" class="url-input" placeholder="https://example.com/models/catalog.json">
+        </div>
+        
+        <!-- Editor Tabs -->
+        <div class="editor-tabs">
+          <button class="tab-btn active" data-tab="visual">Visual Editor</button>
+          <button class="tab-btn" data-tab="json">JSON Editor</button>
+          <button class="tab-btn" data-tab="split">Split View</button>
+        </div>
+        
+        <!-- Editor Panels -->
+        <div class="editor-panels">
+          <!-- Visual Editor -->
+          <div id="visual-panel" class="editor-panel">
+            <div class="models-header">
+              <h3>Models</h3>
+              <button id="add-model-btn" class="btn btn-primary btn-small">+ Add Model</button>
+            </div>
+            <div id="models-list" class="models-list">
+              <!-- Model cards will be rendered here -->
+            </div>
+          </div>
+          
+          <!-- JSON Editor -->
+          <div id="json-panel" class="editor-panel hidden">
+            <div id="monaco-editor" class="monaco-container"></div>
+          </div>
+          
+          <!-- Split View -->
+          <div id="split-panel" class="editor-panel hidden split-view">
+            <div class="split-left">
+              <div id="models-list-split" class="models-list">
+                <!-- Model cards will be rendered here -->
+              </div>
+            </div>
+            <div class="split-divider"></div>
+            <div class="split-right">
+              <div id="monaco-editor-split" class="monaco-container"></div>
+            </div>
+          </div>
+        </div>
+        
+        <!-- Code Sample Section -->
+        <div class="code-sample-section">
+          <div class="code-sample-header">
+            <h3>📋 C# Code Sample</h3>
+            <div class="model-selector">
+              <label for="model-select">Select Model:</label>
+              <select id="model-select">
+                <option value="">-- Select a model --</option>
+              </select>
+            </div>
+            <button id="copy-code-btn" class="btn btn-secondary btn-small">Copy Code</button>
+          </div>
+          <div id="code-sample-content" class="code-sample-content">
+            <pre><code id="code-sample">// Select a model above to see the sample code</code></pre>
+          </div>
+        </div>
+      </div>
+    </main>
+  </div>
+  
+  <!-- Model Edit Modal -->
+  <div id="model-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content">
+      <div class="modal-header">
+        <h3 id="modal-title">Add Model</h3>
+        <button class="modal-close">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="model-form">
+          <!-- Basic Info -->
+          <fieldset>
+            <legend>Basic Information</legend>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="model-id">ID *</label>
+                <input type="text" id="model-id" required placeholder="unique-model-id">
+              </div>
+              <div class="form-group">
+                <label for="model-name">Name *</label>
+                <input type="text" id="model-name" required placeholder="Model Display Name">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="model-version">Version *</label>
+                <input type="text" id="model-version" required placeholder="1.0.0">
+              </div>
+              <div class="form-group">
+                <label for="model-publisher">Publisher *</label>
+                <input type="text" id="model-publisher" required placeholder="Organization Name">
+              </div>
+            </div>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="model-size">Size (bytes)</label>
+                <input type="number" id="model-size" min="0" placeholder="Optional">
+              </div>
+              <div class="form-group">
+                <label for="model-uri">Model URI</label>
+                <input type="url" id="model-uri" placeholder="https://...">
+              </div>
+            </div>
+          </fieldset>
+          
+          <!-- License -->
+          <fieldset>
+            <legend>License</legend>
+            <div class="form-row">
+              <div class="form-group">
+                <label for="model-license">License Type *</label>
+                <input type="text" id="model-license" required placeholder="MIT, Apache-2.0, etc.">
+              </div>
+              <div class="form-group">
+                <label for="model-license-uri">License URI</label>
+                <input type="url" id="model-license-uri" placeholder="https://...">
+              </div>
+            </div>
+            <div class="form-group full-width">
+              <label for="model-license-text">License Text</label>
+              <textarea id="model-license-text" rows="3" placeholder="Full license text (optional)"></textarea>
+            </div>
+          </fieldset>
+          
+          <!-- Execution Providers -->
+          <fieldset>
+            <legend>Execution Providers *</legend>
+            <div class="ep-list" id="ep-list">
+              <div class="ep-item">
+                <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider">
+                <button type="button" class="btn btn-icon remove-ep">&times;</button>
+              </div>
+            </div>
+            <button type="button" id="add-ep-btn" class="btn btn-secondary btn-small">+ Add Provider</button>
+          </fieldset>
+          
+          <!-- Distribution Type -->
+          <fieldset>
+            <legend>Distribution</legend>
+            <div class="form-group">
+              <label>Distribution Type</label>
+              <div class="radio-group">
+                <label class="radio-label">
+                  <input type="radio" name="dist-type" value="files" checked> Files
+                </label>
+                <label class="radio-label">
+                  <input type="radio" name="dist-type" value="packages"> Packages
+                </label>
+              </div>
+            </div>
+            
+            <!-- Files Section -->
+            <div id="files-section" class="dist-section">
+              <div id="files-list" class="files-list">
+                <div class="file-item">
+                  <input type="text" class="file-name" placeholder="model.onnx" required>
+                  <input type="url" class="file-uri" placeholder="https://... (optional)">
+                  <input type="text" class="file-sha" placeholder="SHA256 hash" pattern="^[a-fA-F0-9]{64}$" required>
+                  <button type="button" class="btn btn-icon remove-file">&times;</button>
+                </div>
+              </div>
+              <button type="button" id="add-file-btn" class="btn btn-secondary btn-small">+ Add File</button>
+            </div>
+            
+            <!-- Packages Section -->
+            <div id="packages-section" class="dist-section hidden">
+              <div id="packages-list" class="packages-list">
+                <div class="package-item">
+                  <input type="text" class="package-family" placeholder="Package Family Name" required>
+                  <input type="url" class="package-uri" placeholder="https://..." required>
+                  <input type="text" class="package-sha" placeholder="SHA256 hash (required for HTTPS)" pattern="^[a-fA-F0-9]{64}$">
+                  <button type="button" class="btn btn-icon remove-package">&times;</button>
+                </div>
+              </div>
+              <button type="button" id="add-package-btn" class="btn btn-secondary btn-small">+ Add Package</button>
+            </div>
+          </fieldset>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancel-model-btn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="save-model-btn">Save Model</button>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Toast Notifications -->
+  <div id="toast-container" class="toast-container"></div>
+  
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

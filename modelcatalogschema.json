@@ -1,0 +1,154 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "WinML Model Catalog Schema",
+  "description": "JSON schema for WindowsML Model catalog configuration",
+  "type": "object",
+  "required": [ "models" ],
+  "properties": {
+    "models": {
+      "type": "array",
+      "description": "Array of machine learning models in the catalog",
+      "items": {
+        "$ref": "#/$defs/Model"
+      }
+    }
+  },
+  "$defs": {
+    "Model": {
+      "type": "object",
+      "required": [ "id", "name", "version", "publisher", "executionProviders", "license" ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "Unique-in-the-catalog identifier for the model"
+        },
+        "name": {
+          "type": "string",
+          "description": "Common name of the model"
+        },
+        "version": {
+          "type": "string",
+          "description": "Version of the model"
+        },
+        "publisher": {
+          "type": "string",
+          "description": "Publisher or organization that created the model"
+        },
+        "executionProviders": {
+          "type": "array",
+          "description": "Array of execution providers supported by the model",
+          "items": {
+            "$ref": "#/$defs/ExecutionProvider"
+          }
+        },
+        "modelSizeBytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "Size of the model in bytes"
+        },
+        "license": {
+          "type": "string",
+          "description": "License type (e.g., MIT, BSD, Apache)"
+        },
+        "licenseUri": {
+          "type": "string",
+          "format": "uri",
+          "description": "URI to the license document"
+        },
+        "licenseText": {
+          "type": "string",
+          "description": "Text content of the license"
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "URI where the model can be accessed"
+        },
+        "files": {
+          "type": "array",
+          "description": "Array of files associated with the model",
+          "items": {
+            "$ref": "#/$defs/File"
+          }
+        },
+        "packages": {
+          "type": "array",
+          "description": "Array of packages required for the model",
+          "items": {
+            "$ref": "#/$defs/Package"
+          }
+        }
+      },
+      "oneOf": [
+        {
+          "required": [ "files" ],
+          "not": { "required": [ "packages" ] }
+        },
+        {
+          "required": [ "packages" ],
+          "not": { "required": [ "files" ] }
+        }
+      ]
+    },
+    "File": {
+      "type": "object",
+      "required": [ "name", "sha256" ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the file"
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "URI where the file can be downloaded"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA256 hash of the file for integrity verification"
+        }
+      }
+    },
+    "Package": {
+      "type": "object",
+      "required": [ "packageFamilyName", "uri" ],
+      "properties": {
+        "packageFamilyName": {
+          "type": "string",
+          "description": "Windows package family name identifier"
+        },
+        "uri": {
+          "type": "string",
+          "format": "uri",
+          "description": "URI where the package can be obtained (HTTPS or local file path)"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[a-fA-F0-9]{64}$",
+          "description": "SHA256 hash of the package for integrity verification"
+        }
+      },
+      "if": {
+        "properties": {
+          "uri": {
+            "pattern": "^https://"
+          }
+        }
+      },
+      "then": {
+        "required": [ "packageFamilyName", "uri", "sha256" ]
+      }
+    },
+    "ExecutionProvider": {
+      "type": "object",
+      "required": [ "name" ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "Name of the execution provider (e.g., CPUExecutionProvider)"
+        }
+      }
+    }
+  }
+}
