@@ -1,7 +1,7 @@
-// Main Application Entry Point
+// Main Application Entry Point - Model Groups with Variants
 import * as monaco from 'monaco-editor';
 import { loadCatalogs, saveCatalog, deleteCatalog, createNewCatalog, getCatalog } from './storage.js';
-import { modelCatalogSchema, validateModel, formatBytes, commonExecutionProviders, commonLicenses } from './schema.js';
+import { modelCatalogSchema, validateModel, formatBytes } from './schema.js';
 import { generateCodeSample, generatePlainCodeSample } from './codegen.js';
 import { showToast } from './toast.js';
 
@@ -10,7 +10,12 @@ let currentCatalogId = null;
 let catalogs = [];
 let monacoEditor = null;
 let monacoEditorSplit = null;
-let editingModelIndex = -1;
+
+// Editing state for model groups and variants
+let editingModelGroupIndex = -1;
+let editingVariantModelGroupIndex = -1;
+let editingVariantIndex = -1;
+let currentModelGroupName = ''; // For variant ID preview
 
 // DOM Elements
 const elements = {
@@ -28,9 +33,15 @@ const elements = {
   visualPanel: document.getElementById('visual-panel'),
   jsonPanel: document.getElementById('json-panel'),
   splitPanel: document.getElementById('split-panel'),
-  modelModal: document.getElementById('model-modal'),
-  modelForm: document.getElementById('model-form'),
-  modalTitle: document.getElementById('modal-title')
+  // Model group modal
+  modelGroupModal: document.getElementById('model-group-modal'),
+  modelGroupForm: document.getElementById('model-group-form'),
+  modelGroupModalTitle: document.getElementById('model-group-modal-title'),
+  // Variant modal
+  variantModal: document.getElementById('variant-modal'),
+  variantForm: document.getElementById('variant-form'),
+  variantModalTitle: document.getElementById('variant-modal-title'),
+  variantFullIdPreview: document.getElementById('variant-full-id-preview')
 };
 
 // Initialize the application
@@ -41,11 +52,7 @@ function init() {
   initMonacoEditors();
   
   // Show welcome or last opened catalog
-  if (catalogs.length === 0) {
-    showWelcome();
-  } else {
-    showWelcome();
-  }
+  showWelcome();
 }
 
 // Initialize Monaco Editors
@@ -135,7 +142,7 @@ function syncFromJsonEditor(editor) {
         catalog.content = content;
         catalog.updatedAt = new Date().toISOString();
         saveCatalog(catalog);
-        renderModelCards();
+        renderModelGroups();
         updateModelSelect();
       }
     } catch (e) {
@@ -169,31 +176,46 @@ function setupEventListeners() {
     btn.addEventListener('click', () => handleTabSwitch(btn.dataset.tab));
   });
   
-  // Add model
-  document.getElementById('add-model-btn').addEventListener('click', () => openModelModal());
+  // Add model group
+  document.getElementById('add-model-btn').addEventListener('click', () => openModelGroupModal());
   
-  // Model modal
-  document.querySelector('.modal-close').addEventListener('click', closeModelModal);
-  document.querySelector('.modal-backdrop').addEventListener('click', closeModelModal);
-  document.getElementById('cancel-model-btn').addEventListener('click', closeModelModal);
-  document.getElementById('save-model-btn').addEventListener('click', handleSaveModel);
-  
-  // Distribution type toggle
-  document.querySelectorAll('input[name="dist-type"]').forEach(radio => {
-    radio.addEventListener('change', (e) => {
-      document.getElementById('files-section').classList.toggle('hidden', e.target.value !== 'files');
-      document.getElementById('packages-section').classList.toggle('hidden', e.target.value !== 'packages');
+  // Model group modal
+  document.querySelectorAll('.modal-close').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const modalId = btn.dataset.modal;
+      if (modalId === 'model-group-modal') closeModelGroupModal();
+      else if (modalId === 'variant-modal') closeVariantModal();
     });
   });
   
-  // Add execution provider
-  document.getElementById('add-ep-btn').addEventListener('click', addExecutionProviderInput);
+  elements.modelGroupModal.querySelector('.modal-backdrop').addEventListener('click', closeModelGroupModal);
+  document.getElementById('cancel-model-group-btn').addEventListener('click', closeModelGroupModal);
+  document.getElementById('save-model-group-btn').addEventListener('click', handleSaveModelGroup);
   
-  // Add file
-  document.getElementById('add-file-btn').addEventListener('click', addFileInput);
+  // Variant modal
+  elements.variantModal.querySelector('.modal-backdrop').addEventListener('click', closeVariantModal);
+  document.getElementById('cancel-variant-btn').addEventListener('click', closeVariantModal);
+  document.getElementById('save-variant-btn').addEventListener('click', handleSaveVariant);
   
-  // Add package
-  document.getElementById('add-package-btn').addEventListener('click', addPackageInput);
+  // Variant distribution type toggle
+  document.querySelectorAll('input[name="variant-dist-type"]').forEach(radio => {
+    radio.addEventListener('change', (e) => {
+      document.getElementById('variant-files-section').classList.toggle('hidden', e.target.value !== 'files');
+      document.getElementById('variant-packages-section').classList.toggle('hidden', e.target.value !== 'packages');
+    });
+  });
+  
+  // Add EP to variant
+  document.getElementById('add-variant-ep-btn').addEventListener('click', () => {
+    addExecutionProviderInput('variant-ep-list');
+  });
+  
+  // Add file/package to variant
+  document.getElementById('add-variant-file-btn').addEventListener('click', () => addFileInput('variant-files-list'));
+  document.getElementById('add-variant-package-btn').addEventListener('click', () => addPackageInput('variant-packages-list'));
+  
+  // Variant ID suffix preview
+  document.getElementById('variant-id-suffix').addEventListener('input', updateVariantIdPreview);
   
   // Model select for code sample
   elements.modelSelect.addEventListener('change', updateCodeSample);
@@ -201,18 +223,21 @@ function setupEventListeners() {
   // Copy code button
   document.getElementById('copy-code-btn').addEventListener('click', handleCopyCode);
   
-  // Delegate remove button clicks
-  elements.modelModal.addEventListener('click', (e) => {
+  // Delegate remove button clicks in modals
+  document.addEventListener('click', (e) => {
     if (e.target.classList.contains('remove-ep')) {
-      e.target.closest('.ep-item').remove();
+      const list = e.target.closest('.ep-list');
+      if (list.querySelectorAll('.ep-item').length > 1) {
+        e.target.closest('.ep-item').remove();
+      }
     } else if (e.target.classList.contains('remove-file')) {
-      const items = document.querySelectorAll('.file-item');
-      if (items.length > 1) {
+      const list = e.target.closest('.files-list');
+      if (list.querySelectorAll('.file-item').length > 1) {
         e.target.closest('.file-item').remove();
       }
     } else if (e.target.classList.contains('remove-package')) {
-      const items = document.querySelectorAll('.package-item');
-      if (items.length > 1) {
+      const list = e.target.closest('.packages-list');
+      if (list.querySelectorAll('.package-item').length > 1) {
         e.target.closest('.package-item').remove();
       }
     }
@@ -254,8 +279,8 @@ function showCatalogEditor(catalogId) {
   monacoEditor.setValue(jsonStr);
   monacoEditorSplit.setValue(jsonStr);
   
-  // Render model cards
-  renderModelCards();
+  // Render model groups
+  renderModelGroups();
   updateModelSelect();
   updateCodeSample();
   updateCatalogListSelection();
@@ -279,7 +304,7 @@ function renderCatalogList() {
       <span class="icon">📦</span>
       <div class="info">
         <div class="name">${escapeHtml(catalog.name)}</div>
-        <div class="meta">${catalog.content.models?.length || 0} models</div>
+        <div class="meta">${catalog.content.models?.length || 0} model variants</div>
       </div>
     </div>
   `).join('');
@@ -296,67 +321,193 @@ function updateCatalogListSelection() {
   });
 }
 
-// Render model cards in visual editor
-function renderModelCards() {
+// Group models by name
+function groupModelsByName(models) {
+  const groups = new Map();
+  
+  for (const model of models) {
+    const name = model.name;
+    if (!groups.has(name)) {
+      groups.set(name, {
+        name: name,
+        variants: []
+      });
+    }
+    
+    const group = groups.get(name);
+    group.variants.push({
+      id: model.id,
+      idSuffix: extractIdSuffix(name, model.id),
+      version: model.version,
+      publisher: model.publisher,
+      license: model.license,
+      licenseUri: model.licenseUri,
+      licenseText: model.licenseText,
+      executionProviders: model.executionProviders,
+      modelSizeBytes: model.modelSizeBytes,
+      uri: model.uri,
+      files: model.files,
+      packages: model.packages
+    });
+  }
+  
+  return Array.from(groups.values());
+}
+
+// Extract ID suffix from full ID
+function extractIdSuffix(modelName, fullId) {
+  const prefix = modelName.toLowerCase().replace(/\s+/g, '-') + '-';
+  if (fullId.toLowerCase().startsWith(prefix)) {
+    return fullId.substring(prefix.length);
+  }
+  return fullId;
+}
+
+// Generate full ID from model name and suffix
+function generateFullId(modelName, suffix) {
+  const baseName = modelName.toLowerCase().replace(/\s+/g, '-');
+  if (!suffix || suffix.trim() === '') {
+    return baseName;
+  }
+  return `${baseName}-${suffix.toLowerCase().replace(/\s+/g, '-')}`;
+}
+
+// Render model groups in visual editor
+function renderModelGroups() {
   const catalog = getCatalog(currentCatalogId);
   if (!catalog) return;
   
   const models = catalog.content.models || [];
+  const groups = groupModelsByName(models);
   
-  const html = models.length === 0 
+  const html = groups.length === 0 
     ? `<div class="empty-state">
         <div class="icon">🤖</div>
         <p>No models in this catalog yet</p>
         <button class="btn btn-primary" onclick="document.getElementById('add-model-btn').click()">Add Your First Model</button>
       </div>`
-    : models.map((model, index) => renderModelCard(model, index)).join('');
+    : groups.map((group, index) => renderModelGroupCard(group, index)).join('');
   
   elements.modelsList.innerHTML = html;
   elements.modelsListSplit.innerHTML = html;
   
-  // Add event listeners to edit/delete buttons
-  document.querySelectorAll('.edit-model-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      openModelModal(parseInt(btn.dataset.index));
-    });
-  });
-  
-  document.querySelectorAll('.delete-model-btn').forEach(btn => {
-    btn.addEventListener('click', (e) => {
-      e.stopPropagation();
-      handleDeleteModel(parseInt(btn.dataset.index));
-    });
-  });
+  // Add event listeners
+  setupModelGroupListeners();
 }
 
-function renderModelCard(model, index) {
-  const eps = model.executionProviders?.map(ep => `<span class="tag tag-ep">${escapeHtml(ep.name)}</span>`).join('') || '';
-  const distType = model.files ? 'Files' : model.packages ? 'Packages' : '—';
-  const distCount = model.files?.length || model.packages?.length || 0;
+function renderModelGroupCard(group, groupIndex) {
+  const variantCount = group.variants.length;
   
   return `
-    <div class="model-card">
-      <div class="model-card-header">
-        <div>
-          <div class="model-card-title">${escapeHtml(model.name)}</div>
-          <div class="model-card-id">${escapeHtml(model.id)}</div>
+    <div class="model-group-card" data-group-index="${groupIndex}">
+      <div class="model-group-header">
+        <div class="model-group-info">
+          <span class="model-group-expand">▶</span>
+          <div>
+            <div class="model-group-title">${escapeHtml(group.name)}</div>
+            <div class="model-group-meta">${variantCount} variant${variantCount !== 1 ? 's' : ''}</div>
+          </div>
         </div>
-        <div class="model-card-actions">
-          <button class="btn btn-icon edit-model-btn" data-index="${index}" title="Edit">✏️</button>
-          <button class="btn btn-icon delete-model-btn" data-index="${index}" title="Delete">🗑️</button>
+        <div class="model-group-actions">
+          <button class="btn btn-icon add-variant-btn" data-group-index="${groupIndex}" title="Add Variant">➕</button>
+          <button class="btn btn-icon edit-model-group-btn" data-group-index="${groupIndex}" title="Rename Model">✏️</button>
+          <button class="btn btn-icon delete-model-group-btn" data-group-index="${groupIndex}" title="Delete Model">🗑️</button>
         </div>
       </div>
-      <div class="model-card-body">
-        <div class="model-card-field"><strong>Version:</strong> ${escapeHtml(model.version)}</div>
-        <div class="model-card-field"><strong>Publisher:</strong> ${escapeHtml(model.publisher)}</div>
-        <div class="model-card-field"><strong>License:</strong> ${escapeHtml(model.license)}</div>
-        <div class="model-card-field"><strong>Size:</strong> ${formatBytes(model.modelSizeBytes)}</div>
-        <div class="model-card-field"><strong>Distribution:</strong> ${distType} (${distCount})</div>
+      <div class="model-group-body">
+        <div class="variants-section">
+          <div class="variants-header">
+            <h4>Variants</h4>
+            <button class="btn btn-secondary btn-small add-variant-btn" data-group-index="${groupIndex}">+ Add Variant</button>
+          </div>
+          <div class="variants-list">
+            ${group.variants.length === 0 
+              ? `<div class="variants-empty">No variants yet. Add a variant to define specific model files.</div>`
+              : group.variants.map((variant, vIndex) => renderVariantCard(variant, groupIndex, vIndex, group.name)).join('')}
+          </div>
+        </div>
       </div>
-      <div class="model-card-tags">${eps}</div>
     </div>
   `;
+}
+
+function renderVariantCard(variant, groupIndex, variantIndex, modelName) {
+  const distType = variant.files ? 'Files' : variant.packages ? 'Packages' : '—';
+  const distCount = variant.files?.length || variant.packages?.length || 0;
+  const eps = variant.executionProviders?.map(ep => `<span class="tag tag-ep">${escapeHtml(ep.name)}</span>`).join('') || '';
+  
+  return `
+    <div class="variant-card" data-group-index="${groupIndex}" data-variant-index="${variantIndex}">
+      <div class="variant-header">
+        <div class="variant-id">${escapeHtml(variant.id)}</div>
+        <div class="variant-actions">
+          <button class="btn btn-icon edit-variant-btn" data-group-index="${groupIndex}" data-variant-index="${variantIndex}" title="Edit">✏️</button>
+          <button class="btn btn-icon delete-variant-btn" data-group-index="${groupIndex}" data-variant-index="${variantIndex}" title="Delete">🗑️</button>
+        </div>
+      </div>
+      <div class="variant-details">
+        <span><strong>Version:</strong> ${escapeHtml(variant.version)}</span>
+        <span><strong>Publisher:</strong> ${escapeHtml(variant.publisher)}</span>
+        <span><strong>License:</strong> ${escapeHtml(variant.license)}</span>
+        <span><strong>Size:</strong> ${formatBytes(variant.modelSizeBytes)}</span>
+        <span><strong>Distribution:</strong> ${distType} (${distCount})</span>
+      </div>
+      <div class="variant-eps">${eps}</div>
+    </div>
+  `;
+}
+
+function setupModelGroupListeners() {
+  // Toggle expand/collapse
+  document.querySelectorAll('.model-group-header').forEach(header => {
+    header.addEventListener('click', (e) => {
+      // Don't toggle if clicking on action buttons
+      if (e.target.closest('.model-group-actions')) return;
+      
+      const card = header.closest('.model-group-card');
+      card.classList.toggle('expanded');
+    });
+  });
+  
+  // Edit model group
+  document.querySelectorAll('.edit-model-group-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openModelGroupModal(parseInt(btn.dataset.groupIndex));
+    });
+  });
+  
+  // Delete model group
+  document.querySelectorAll('.delete-model-group-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleDeleteModelGroup(parseInt(btn.dataset.groupIndex));
+    });
+  });
+  
+  // Add variant
+  document.querySelectorAll('.add-variant-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVariantModal(parseInt(btn.dataset.groupIndex));
+    });
+  });
+  
+  // Edit variant
+  document.querySelectorAll('.edit-variant-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      openVariantModal(parseInt(btn.dataset.groupIndex), parseInt(btn.dataset.variantIndex));
+    });
+  });
+  
+  // Delete variant
+  document.querySelectorAll('.delete-variant-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      handleDeleteVariant(parseInt(btn.dataset.groupIndex), parseInt(btn.dataset.variantIndex));
+    });
+  });
 }
 
 // Update model select dropdown
@@ -367,8 +518,8 @@ function updateModelSelect() {
   const models = catalog.content.models || [];
   
   elements.modelSelect.innerHTML = `
-    <option value="">-- Select a model --</option>
-    ${models.map((m, i) => `<option value="${i}">${escapeHtml(m.name)} (${escapeHtml(m.id)})</option>`).join('')}
+    <option value="">-- Select a model variant --</option>
+    ${models.map((m, i) => `<option value="${i}">${escapeHtml(m.name)} - ${escapeHtml(m.id)}</option>`).join('')}
   `;
 }
 
@@ -420,17 +571,14 @@ function handleCatalogUrlChange() {
 
 // Handle tab switching
 function handleTabSwitch(tab) {
-  // Update tab buttons
   document.querySelectorAll('.tab-btn').forEach(btn => {
     btn.classList.toggle('active', btn.dataset.tab === tab);
   });
   
-  // Update panels
   elements.visualPanel.classList.toggle('hidden', tab !== 'visual');
   elements.jsonPanel.classList.toggle('hidden', tab !== 'json');
   elements.splitPanel.classList.toggle('hidden', tab !== 'split');
   
-  // Refresh Monaco layout
   if (tab === 'json') {
     setTimeout(() => monacoEditor.layout(), 100);
   } else if (tab === 'split') {
@@ -466,7 +614,6 @@ function handleImport(e) {
     try {
       const content = JSON.parse(event.target.result);
       
-      // Validate structure
       if (!content.models || !Array.isArray(content.models)) {
         throw new Error('Invalid catalog format');
       }
@@ -485,8 +632,6 @@ function handleImport(e) {
     }
   };
   reader.readAsText(file);
-  
-  // Reset input
   e.target.value = '';
 }
 
@@ -503,41 +648,179 @@ function handleDeleteCatalog() {
   }
 }
 
-// Model Modal Functions
-function openModelModal(index = -1) {
-  editingModelIndex = index;
-  elements.modelModal.classList.remove('hidden');
+// ==================== MODEL GROUP MODAL ====================
+
+function openModelGroupModal(groupIndex = -1) {
+  editingModelGroupIndex = groupIndex;
+  elements.modelGroupModal.classList.remove('hidden');
   
-  if (index >= 0) {
-    elements.modalTitle.textContent = 'Edit Model';
+  if (groupIndex >= 0) {
+    // Editing existing - show rename dialog
+    elements.modelGroupModalTitle.textContent = 'Rename Model';
     const catalog = getCatalog(currentCatalogId);
-    const model = catalog.content.models[index];
-    populateModelForm(model);
+    const groups = groupModelsByName(catalog.content.models || []);
+    document.getElementById('model-group-name').value = groups[groupIndex].name;
+    document.getElementById('save-model-group-btn').textContent = 'Save';
   } else {
-    elements.modalTitle.textContent = 'Add Model';
-    resetModelForm();
+    // New model
+    elements.modelGroupModalTitle.textContent = 'Add Model';
+    document.getElementById('save-model-group-btn').textContent = 'Continue to Add Variant';
+    resetModelGroupForm();
   }
 }
 
-function closeModelModal() {
-  elements.modelModal.classList.add('hidden');
-  editingModelIndex = -1;
-  resetModelForm();
+function closeModelGroupModal() {
+  elements.modelGroupModal.classList.add('hidden');
+  editingModelGroupIndex = -1;
+  resetModelGroupForm();
 }
 
-function resetModelForm() {
-  elements.modelForm.reset();
+function resetModelGroupForm() {
+  document.getElementById('model-group-form').reset();
+  document.getElementById('model-group-name').value = '';
+}
+
+function handleSaveModelGroup() {
+  const name = document.getElementById('model-group-name').value.trim();
   
-  // Reset execution providers
-  document.getElementById('ep-list').innerHTML = `
+  if (!name) {
+    showToast('Model name is required', 'error');
+    return;
+  }
+  
+  const catalog = getCatalog(currentCatalogId);
+  const models = catalog.content.models || [];
+  const groups = groupModelsByName(models);
+  
+  if (editingModelGroupIndex >= 0) {
+    // Renaming existing model - update all variants with this name
+    const oldName = groups[editingModelGroupIndex].name;
+    
+    // Check if new name already exists (excluding current)
+    const existingGroup = groups.find((g, i) => i !== editingModelGroupIndex && g.name.toLowerCase() === name.toLowerCase());
+    if (existingGroup) {
+      showToast('A model with this name already exists', 'error');
+      return;
+    }
+    
+    for (let i = 0; i < models.length; i++) {
+      if (models[i].name === oldName) {
+        // Regenerate ID if name changed
+        if (oldName !== name) {
+          const suffix = extractIdSuffix(oldName, models[i].id);
+          models[i].id = generateFullId(name, suffix);
+        }
+        models[i].name = name;
+      }
+    }
+    
+    catalog.content.models = models;
+    catalog.updatedAt = new Date().toISOString();
+    saveCatalog(catalog);
+    
+    refreshUI();
+    closeModelGroupModal();
+    showToast('Model renamed!', 'success');
+  } else {
+    // Check if model name already exists
+    const existingGroup = groups.find(g => g.name.toLowerCase() === name.toLowerCase());
+    if (existingGroup) {
+      showToast('A model with this name already exists', 'error');
+      return;
+    }
+    
+    // Store pending model name and open variant modal
+    currentModelGroupName = name;
+    window._pendingModelName = name;
+    
+    closeModelGroupModal();
+    openVariantModalForNewModel();
+  }
+}
+
+function handleDeleteModelGroup(groupIndex) {
+  if (!confirm('Delete this model and all its variants?')) return;
+  
+  const catalog = getCatalog(currentCatalogId);
+  const groups = groupModelsByName(catalog.content.models || []);
+  const groupName = groups[groupIndex].name;
+  
+  // Remove all models with this name
+  catalog.content.models = catalog.content.models.filter(m => m.name !== groupName);
+  catalog.updatedAt = new Date().toISOString();
+  saveCatalog(catalog);
+  
+  refreshUI();
+  showToast('Model deleted', 'info');
+}
+
+// ==================== VARIANT MODAL ====================
+
+function openVariantModal(groupIndex, variantIndex = -1) {
+  const catalog = getCatalog(currentCatalogId);
+  const groups = groupModelsByName(catalog.content.models || []);
+  const group = groups[groupIndex];
+  
+  editingVariantModelGroupIndex = groupIndex;
+  editingVariantIndex = variantIndex;
+  currentModelGroupName = group.name;
+  
+  elements.variantModal.classList.remove('hidden');
+  
+  if (variantIndex >= 0) {
+    // Editing existing variant
+    elements.variantModalTitle.textContent = 'Edit Variant';
+    const variant = group.variants[variantIndex];
+    populateVariantForm(variant);
+  } else {
+    // Adding new variant - pre-populate from existing variant if available
+    elements.variantModalTitle.textContent = 'Add Variant';
+    if (group.variants.length > 0) {
+      // Pre-populate from first existing variant
+      const existingVariant = group.variants[0];
+      resetVariantFormWithPrePopulation(existingVariant);
+    } else {
+      resetVariantForm();
+    }
+  }
+  
+  updateVariantIdPreview();
+}
+
+function openVariantModalForNewModel() {
+  editingVariantIndex = -1;
+  editingVariantModelGroupIndex = -1;
+  elements.variantModal.classList.remove('hidden');
+  elements.variantModalTitle.textContent = 'Add Variant';
+  resetVariantForm();
+  updateVariantIdPreview();
+}
+
+function closeVariantModal() {
+  elements.variantModal.classList.add('hidden');
+  editingVariantModelGroupIndex = -1;
+  editingVariantIndex = -1;
+  window._pendingModelName = null;
+  resetVariantForm();
+}
+
+function resetVariantForm() {
+  elements.variantForm.reset();
+  document.getElementById('variant-id-suffix').value = '';
+  document.getElementById('variant-version').value = '1.0.0';
+  document.getElementById('variant-publisher').value = '';
+  document.getElementById('variant-license').value = '';
+  document.getElementById('variant-license-uri').value = '';
+  document.getElementById('variant-license-text').value = '';
+  
+  document.getElementById('variant-ep-list').innerHTML = `
     <div class="ep-item">
       <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider" value="CPUExecutionProvider">
       <button type="button" class="btn btn-icon remove-ep">&times;</button>
     </div>
   `;
   
-  // Reset files
-  document.getElementById('files-list').innerHTML = `
+  document.getElementById('variant-files-list').innerHTML = `
     <div class="file-item">
       <input type="text" class="file-name" placeholder="model.onnx" required>
       <input type="url" class="file-uri" placeholder="https://... (optional)">
@@ -546,8 +829,7 @@ function resetModelForm() {
     </div>
   `;
   
-  // Reset packages
-  document.getElementById('packages-list').innerHTML = `
+  document.getElementById('variant-packages-list').innerHTML = `
     <div class="package-item">
       <input type="text" class="package-family" placeholder="Package Family Name" required>
       <input type="url" class="package-uri" placeholder="https://..." required>
@@ -556,41 +838,64 @@ function resetModelForm() {
     </div>
   `;
   
-  // Reset distribution type
-  document.querySelector('input[name="dist-type"][value="files"]').checked = true;
-  document.getElementById('files-section').classList.remove('hidden');
-  document.getElementById('packages-section').classList.add('hidden');
+  document.querySelector('input[name="variant-dist-type"][value="files"]').checked = true;
+  document.getElementById('variant-files-section').classList.remove('hidden');
+  document.getElementById('variant-packages-section').classList.add('hidden');
 }
 
-function populateModelForm(model) {
-  document.getElementById('model-id').value = model.id || '';
-  document.getElementById('model-name').value = model.name || '';
-  document.getElementById('model-version').value = model.version || '';
-  document.getElementById('model-publisher').value = model.publisher || '';
-  document.getElementById('model-size').value = model.modelSizeBytes || '';
-  document.getElementById('model-uri').value = model.uri || '';
-  document.getElementById('model-license').value = model.license || '';
-  document.getElementById('model-license-uri').value = model.licenseUri || '';
-  document.getElementById('model-license-text').value = model.licenseText || '';
+function resetVariantFormWithPrePopulation(existingVariant) {
+  // Reset the form first
+  resetVariantForm();
+  
+  // Pre-populate from existing variant (but not the variant-specific fields like ID suffix, files, etc.)
+  if (existingVariant) {
+    document.getElementById('variant-publisher').value = existingVariant.publisher || '';
+    document.getElementById('variant-license').value = existingVariant.license || '';
+    document.getElementById('variant-license-uri').value = existingVariant.licenseUri || '';
+    document.getElementById('variant-license-text').value = existingVariant.licenseText || '';
+    document.getElementById('variant-version').value = existingVariant.version || '1.0.0';
+    
+    // Pre-populate execution providers
+    if (existingVariant.executionProviders && existingVariant.executionProviders.length > 0) {
+      document.getElementById('variant-ep-list').innerHTML = existingVariant.executionProviders.map(ep => `
+        <div class="ep-item">
+          <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider" value="${escapeHtml(ep.name)}">
+          <button type="button" class="btn btn-icon remove-ep">&times;</button>
+        </div>
+      `).join('');
+    }
+  }
+}
+
+function populateVariantForm(variant) {
+  document.getElementById('variant-id-suffix').value = variant.idSuffix || '';
+  document.getElementById('variant-version').value = variant.version || '1.0.0';
+  document.getElementById('variant-size').value = variant.modelSizeBytes || '';
+  document.getElementById('variant-uri').value = variant.uri || '';
+  
+  // Populate from variant data
+  document.getElementById('variant-publisher').value = variant.publisher || '';
+  document.getElementById('variant-license').value = variant.license || '';
+  document.getElementById('variant-license-uri').value = variant.licenseUri || '';
+  document.getElementById('variant-license-text').value = variant.licenseText || '';
   
   // Execution providers
-  const epList = document.getElementById('ep-list');
-  epList.innerHTML = (model.executionProviders || [{ name: '' }]).map(ep => `
-    <div class="ep-item">
-      <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider" value="${escapeHtml(ep.name)}">
-      <button type="button" class="btn btn-icon remove-ep">&times;</button>
-    </div>
-  `).join('');
+  if (variant.executionProviders && variant.executionProviders.length > 0) {
+    document.getElementById('variant-ep-list').innerHTML = variant.executionProviders.map(ep => `
+      <div class="ep-item">
+        <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider" value="${escapeHtml(ep.name)}">
+        <button type="button" class="btn btn-icon remove-ep">&times;</button>
+      </div>
+    `).join('');
+  }
   
-  // Distribution type
-  const hasPackages = model.packages && model.packages.length > 0;
-  document.querySelector(`input[name="dist-type"][value="${hasPackages ? 'packages' : 'files'}"]`).checked = true;
-  document.getElementById('files-section').classList.toggle('hidden', hasPackages);
-  document.getElementById('packages-section').classList.toggle('hidden', !hasPackages);
+  const hasPackages = variant.packages && variant.packages.length > 0;
+  document.querySelector(`input[name="variant-dist-type"][value="${hasPackages ? 'packages' : 'files'}"]`).checked = true;
+  document.getElementById('variant-files-section').classList.toggle('hidden', hasPackages);
+  document.getElementById('variant-packages-section').classList.toggle('hidden', !hasPackages);
   
-  // Files
-  if (model.files && model.files.length > 0) {
-    document.getElementById('files-list').innerHTML = model.files.map(file => `
+  if (variant.files && variant.files.length > 0) {
+    document.getElementById('variant-files-list').innerHTML = variant.files.map(file => `
       <div class="file-item">
         <input type="text" class="file-name" placeholder="model.onnx" value="${escapeHtml(file.name)}" required>
         <input type="url" class="file-uri" placeholder="https://... (optional)" value="${escapeHtml(file.uri || '')}">
@@ -600,9 +905,8 @@ function populateModelForm(model) {
     `).join('');
   }
   
-  // Packages
-  if (model.packages && model.packages.length > 0) {
-    document.getElementById('packages-list').innerHTML = model.packages.map(pkg => `
+  if (variant.packages && variant.packages.length > 0) {
+    document.getElementById('variant-packages-list').innerHTML = variant.packages.map(pkg => `
       <div class="package-item">
         <input type="text" class="package-family" placeholder="Package Family Name" value="${escapeHtml(pkg.packageFamilyName)}" required>
         <input type="url" class="package-uri" placeholder="https://..." value="${escapeHtml(pkg.uri)}" required>
@@ -613,19 +917,218 @@ function populateModelForm(model) {
   }
 }
 
-function addExecutionProviderInput() {
-  const epList = document.getElementById('ep-list');
+function updateVariantIdPreview() {
+  const suffix = document.getElementById('variant-id-suffix').value.trim();
+  const fullId = generateFullId(currentModelGroupName, suffix);
+  elements.variantFullIdPreview.textContent = fullId;
+}
+
+function handleSaveVariant() {
+  const suffix = document.getElementById('variant-id-suffix').value.trim();
+  const version = document.getElementById('variant-version').value.trim();
+  const publisher = document.getElementById('variant-publisher').value.trim();
+  const license = document.getElementById('variant-license').value.trim();
+  const licenseUri = document.getElementById('variant-license-uri').value.trim();
+  const licenseText = document.getElementById('variant-license-text').value.trim();
+  const size = document.getElementById('variant-size').value;
+  const uri = document.getElementById('variant-uri').value.trim();
+  
+  const distType = document.querySelector('input[name="variant-dist-type"]:checked').value;
+  
+  // Collect execution providers
+  const executionProviders = [];
+  document.querySelectorAll('#variant-ep-list .ep-input').forEach(input => {
+    const epName = input.value.trim();
+    if (epName) executionProviders.push({ name: epName });
+  });
+  
+  // Validation
+  if (!version) {
+    showToast('Version is required', 'error');
+    return;
+  }
+  if (!publisher) {
+    showToast('Publisher is required', 'error');
+    return;
+  }
+  if (!license) {
+    showToast('License is required', 'error');
+    return;
+  }
+  if (executionProviders.length === 0) {
+    showToast('At least one execution provider is required', 'error');
+    return;
+  }
+  
+  // Collect files or packages
+  let files = null;
+  let packages = null;
+  
+  if (distType === 'files') {
+    files = [];
+    document.querySelectorAll('#variant-files-list .file-item').forEach(item => {
+      const name = item.querySelector('.file-name').value.trim();
+      const fileUri = item.querySelector('.file-uri').value.trim();
+      const sha256 = item.querySelector('.file-sha').value.trim();
+      
+      if (name) {
+        const file = { name, sha256 };
+        if (fileUri) file.uri = fileUri;
+        files.push(file);
+      }
+    });
+    
+    if (files.length === 0) {
+      showToast('At least one file is required', 'error');
+      return;
+    }
+    
+    for (const file of files) {
+      if (!file.sha256 || !/^[a-fA-F0-9]{64}$/.test(file.sha256)) {
+        showToast('Valid SHA256 hash required for all files', 'error');
+        return;
+      }
+    }
+  } else {
+    packages = [];
+    document.querySelectorAll('#variant-packages-list .package-item').forEach(item => {
+      const packageFamilyName = item.querySelector('.package-family').value.trim();
+      const pkgUri = item.querySelector('.package-uri').value.trim();
+      const sha256 = item.querySelector('.package-sha').value.trim();
+      
+      if (packageFamilyName && pkgUri) {
+        const pkg = { packageFamilyName, uri: pkgUri };
+        if (sha256) pkg.sha256 = sha256;
+        packages.push(pkg);
+      }
+    });
+    
+    if (packages.length === 0) {
+      showToast('At least one package is required', 'error');
+      return;
+    }
+  }
+  
+  const catalog = getCatalog(currentCatalogId);
+  if (!catalog.content.models) catalog.content.models = [];
+  
+  const fullId = generateFullId(currentModelGroupName, suffix);
+  
+  // Check for pending new model (new model without existing variants)
+  if (window._pendingModelName) {
+    const newModel = {
+      id: fullId,
+      name: window._pendingModelName,
+      version,
+      publisher,
+      executionProviders,
+      license
+    };
+    
+    if (licenseUri) newModel.licenseUri = licenseUri;
+    if (licenseText) newModel.licenseText = licenseText;
+    if (size) newModel.modelSizeBytes = parseInt(size);
+    if (uri) newModel.uri = uri;
+    if (files) newModel.files = files;
+    if (packages) newModel.packages = packages;
+    
+    catalog.content.models.push(newModel);
+    window._pendingModelName = null;
+  } else {
+    // Editing/adding to existing group
+    const groups = groupModelsByName(catalog.content.models);
+    const group = groups[editingVariantModelGroupIndex];
+    
+    if (editingVariantIndex >= 0) {
+      // Editing existing variant
+      const oldId = group.variants[editingVariantIndex].id;
+      const modelIndex = catalog.content.models.findIndex(m => m.id === oldId);
+      
+      if (modelIndex >= 0) {
+        catalog.content.models[modelIndex].id = fullId;
+        catalog.content.models[modelIndex].version = version;
+        catalog.content.models[modelIndex].publisher = publisher;
+        catalog.content.models[modelIndex].license = license;
+        catalog.content.models[modelIndex].licenseUri = licenseUri || undefined;
+        catalog.content.models[modelIndex].licenseText = licenseText || undefined;
+        catalog.content.models[modelIndex].executionProviders = executionProviders;
+        catalog.content.models[modelIndex].modelSizeBytes = size ? parseInt(size) : undefined;
+        catalog.content.models[modelIndex].uri = uri || undefined;
+        
+        if (files) {
+          catalog.content.models[modelIndex].files = files;
+          delete catalog.content.models[modelIndex].packages;
+        } else {
+          catalog.content.models[modelIndex].packages = packages;
+          delete catalog.content.models[modelIndex].files;
+        }
+      }
+    } else {
+      // Adding new variant
+      // Check for duplicate ID
+      if (catalog.content.models.some(m => m.id === fullId)) {
+        showToast('A variant with this ID already exists', 'error');
+        return;
+      }
+      
+      const newModel = {
+        id: fullId,
+        name: group.name,
+        version,
+        publisher,
+        executionProviders,
+        license
+      };
+      
+      if (licenseUri) newModel.licenseUri = licenseUri;
+      if (licenseText) newModel.licenseText = licenseText;
+      if (size) newModel.modelSizeBytes = parseInt(size);
+      if (uri) newModel.uri = uri;
+      if (files) newModel.files = files;
+      if (packages) newModel.packages = packages;
+      
+      catalog.content.models.push(newModel);
+    }
+  }
+  
+  catalog.updatedAt = new Date().toISOString();
+  saveCatalog(catalog);
+  
+  refreshUI();
+  closeVariantModal();
+  showToast(editingVariantIndex >= 0 ? 'Variant updated!' : 'Variant added!', 'success');
+}
+
+function handleDeleteVariant(groupIndex, variantIndex) {
+  if (!confirm('Delete this variant?')) return;
+  
+  const catalog = getCatalog(currentCatalogId);
+  const groups = groupModelsByName(catalog.content.models);
+  const variantId = groups[groupIndex].variants[variantIndex].id;
+  
+  catalog.content.models = catalog.content.models.filter(m => m.id !== variantId);
+  catalog.updatedAt = new Date().toISOString();
+  saveCatalog(catalog);
+  
+  refreshUI();
+  showToast('Variant deleted', 'info');
+}
+
+// ==================== HELPERS ====================
+
+function addExecutionProviderInput(listId) {
+  const list = document.getElementById(listId);
   const div = document.createElement('div');
   div.className = 'ep-item';
   div.innerHTML = `
     <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider">
     <button type="button" class="btn btn-icon remove-ep">&times;</button>
   `;
-  epList.appendChild(div);
+  list.appendChild(div);
 }
 
-function addFileInput() {
-  const filesList = document.getElementById('files-list');
+function addFileInput(listId) {
+  const list = document.getElementById(listId);
   const div = document.createElement('div');
   div.className = 'file-item';
   div.innerHTML = `
@@ -634,11 +1137,11 @@ function addFileInput() {
     <input type="text" class="file-sha" placeholder="SHA256 hash" pattern="^[a-fA-F0-9]{64}$" required>
     <button type="button" class="btn btn-icon remove-file">&times;</button>
   `;
-  filesList.appendChild(div);
+  list.appendChild(div);
 }
 
-function addPackageInput() {
-  const packagesList = document.getElementById('packages-list');
+function addPackageInput(listId) {
+  const list = document.getElementById(listId);
   const div = document.createElement('div');
   div.className = 'package-item';
   div.innerHTML = `
@@ -647,131 +1150,18 @@ function addPackageInput() {
     <input type="text" class="package-sha" placeholder="SHA256 hash (required for HTTPS)" pattern="^[a-fA-F0-9]{64}$">
     <button type="button" class="btn btn-icon remove-package">&times;</button>
   `;
-  packagesList.appendChild(div);
+  list.appendChild(div);
 }
 
-function handleSaveModel() {
-  // Collect form data
-  const model = {
-    id: document.getElementById('model-id').value.trim(),
-    name: document.getElementById('model-name').value.trim(),
-    version: document.getElementById('model-version').value.trim(),
-    publisher: document.getElementById('model-publisher').value.trim(),
-    license: document.getElementById('model-license').value.trim(),
-    executionProviders: []
-  };
-  
-  // Optional fields
-  const modelSize = document.getElementById('model-size').value;
-  if (modelSize) model.modelSizeBytes = parseInt(modelSize);
-  
-  const modelUri = document.getElementById('model-uri').value.trim();
-  if (modelUri) model.uri = modelUri;
-  
-  const licenseUri = document.getElementById('model-license-uri').value.trim();
-  if (licenseUri) model.licenseUri = licenseUri;
-  
-  const licenseText = document.getElementById('model-license-text').value.trim();
-  if (licenseText) model.licenseText = licenseText;
-  
-  // Execution providers
-  document.querySelectorAll('.ep-input').forEach(input => {
-    const name = input.value.trim();
-    if (name) {
-      model.executionProviders.push({ name });
-    }
-  });
-  
-  // Distribution type
-  const distType = document.querySelector('input[name="dist-type"]:checked').value;
-  
-  if (distType === 'files') {
-    model.files = [];
-    document.querySelectorAll('.file-item').forEach(item => {
-      const name = item.querySelector('.file-name').value.trim();
-      const uri = item.querySelector('.file-uri').value.trim();
-      const sha256 = item.querySelector('.file-sha').value.trim();
-      
-      if (name) {
-        const file = { name, sha256 };
-        if (uri) file.uri = uri;
-        model.files.push(file);
-      }
-    });
-  } else {
-    model.packages = [];
-    document.querySelectorAll('.package-item').forEach(item => {
-      const packageFamilyName = item.querySelector('.package-family').value.trim();
-      const uri = item.querySelector('.package-uri').value.trim();
-      const sha256 = item.querySelector('.package-sha').value.trim();
-      
-      if (packageFamilyName && uri) {
-        const pkg = { packageFamilyName, uri };
-        if (sha256) pkg.sha256 = sha256;
-        model.packages.push(pkg);
-      }
-    });
-  }
-  
-  // Validate
-  const errors = validateModel(model);
-  if (errors.length > 0) {
-    showToast(errors[0], 'error');
-    return;
-  }
-  
-  // Save to catalog
+function refreshUI() {
   const catalog = getCatalog(currentCatalogId);
-  if (!catalog.content.models) {
-    catalog.content.models = [];
-  }
-  
-  if (editingModelIndex >= 0) {
-    catalog.content.models[editingModelIndex] = model;
-  } else {
-    // Check for duplicate ID
-    const existingIndex = catalog.content.models.findIndex(m => m.id === model.id);
-    if (existingIndex >= 0) {
-      showToast('A model with this ID already exists', 'error');
-      return;
-    }
-    catalog.content.models.push(model);
-  }
-  
-  catalog.updatedAt = new Date().toISOString();
-  saveCatalog(catalog);
-  
-  // Update UI
   const jsonStr = JSON.stringify(catalog.content, null, 2);
   monacoEditor.setValue(jsonStr);
   monacoEditorSplit.setValue(jsonStr);
-  renderModelCards();
+  renderModelGroups();
   renderCatalogList();
   updateModelSelect();
   updateCodeSample();
-  
-  closeModelModal();
-  showToast(editingModelIndex >= 0 ? 'Model updated!' : 'Model added!', 'success');
-}
-
-function handleDeleteModel(index) {
-  if (!confirm('Are you sure you want to delete this model?')) return;
-  
-  const catalog = getCatalog(currentCatalogId);
-  catalog.content.models.splice(index, 1);
-  catalog.updatedAt = new Date().toISOString();
-  saveCatalog(catalog);
-  
-  // Update UI
-  const jsonStr = JSON.stringify(catalog.content, null, 2);
-  monacoEditor.setValue(jsonStr);
-  monacoEditorSplit.setValue(jsonStr);
-  renderModelCards();
-  renderCatalogList();
-  updateModelSelect();
-  updateCodeSample();
-  
-  showToast('Model deleted', 'info');
 }
 
 function handleCopyCode() {
@@ -790,7 +1180,6 @@ function handleCopyCode() {
   });
 }
 
-// Utility: Escape HTML
 function escapeHtml(str) {
   if (!str) return '';
   const div = document.createElement('div');

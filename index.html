@@ -127,48 +127,67 @@
     </main>
   </div>
   
-  <!-- Model Edit Modal -->
-  <div id="model-modal" class="modal hidden">
+  <!-- Model Group Modal (for adding a new model - name only) -->
+  <div id="model-group-modal" class="modal hidden">
+    <div class="modal-backdrop"></div>
+    <div class="modal-content modal-content-small">
+      <div class="modal-header">
+        <h3 id="model-group-modal-title">Add Model</h3>
+        <button class="modal-close" data-modal="model-group-modal">&times;</button>
+      </div>
+      <div class="modal-body">
+        <form id="model-group-form">
+          <div class="form-group full-width">
+            <label for="model-group-name">Model Name *</label>
+            <input type="text" id="model-group-name" required placeholder="e.g., phi-3.5-mini">
+            <p class="form-hint">This name identifies the model. You'll add variants with specific configurations next.</p>
+          </div>
+        </form>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" id="cancel-model-group-btn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="save-model-group-btn">Continue to Add Variant</button>
+      </div>
+    </div>
+  </div>
+  
+  <!-- Variant Modal (for adding/editing a variant within a model group) -->
+  <div id="variant-modal" class="modal hidden">
     <div class="modal-backdrop"></div>
     <div class="modal-content">
       <div class="modal-header">
-        <h3 id="modal-title">Add Model</h3>
-        <button class="modal-close">&times;</button>
+        <h3 id="variant-modal-title">Add Variant</h3>
+        <button class="modal-close" data-modal="variant-modal">&times;</button>
       </div>
       <div class="modal-body">
-        <form id="model-form">
-          <!-- Basic Info -->
+        <form id="variant-form">
+          <!-- Variant Identity -->
           <fieldset>
-            <legend>Basic Information</legend>
+            <legend>Variant Identity</legend>
             <div class="form-row">
               <div class="form-group">
-                <label for="model-id">ID *</label>
-                <input type="text" id="model-id" required placeholder="unique-model-id">
+                <label for="variant-id-suffix">Variant ID Suffix</label>
+                <input type="text" id="variant-id-suffix" placeholder="e.g., cpu-int4 (optional)">
+                <p class="form-hint">Full ID: <span id="variant-full-id-preview">model-name</span></p>
               </div>
               <div class="form-group">
-                <label for="model-name">Name *</label>
-                <input type="text" id="model-name" required placeholder="Model Display Name">
+                <label for="variant-version">Version *</label>
+                <input type="text" id="variant-version" required placeholder="1.0.0">
               </div>
             </div>
             <div class="form-row">
               <div class="form-group">
-                <label for="model-version">Version *</label>
-                <input type="text" id="model-version" required placeholder="1.0.0">
+                <label for="variant-publisher">Publisher *</label>
+                <input type="text" id="variant-publisher" required placeholder="Organization Name">
               </div>
               <div class="form-group">
-                <label for="model-publisher">Publisher *</label>
-                <input type="text" id="model-publisher" required placeholder="Organization Name">
+                <label for="variant-size">Size (bytes)</label>
+                <input type="number" id="variant-size" min="0" placeholder="Optional">
               </div>
             </div>
-            <div class="form-row">
-              <div class="form-group">
-                <label for="model-size">Size (bytes)</label>
-                <input type="number" id="model-size" min="0" placeholder="Optional">
-              </div>
-              <div class="form-group">
-                <label for="model-uri">Model URI</label>
-                <input type="url" id="model-uri" placeholder="https://...">
-              </div>
+            <div class="form-group full-width">
+              <label for="variant-uri">Model URI</label>
+              <input type="url" id="variant-uri" placeholder="https://...">
             </div>
           </fieldset>
           
@@ -177,30 +196,30 @@
             <legend>License</legend>
             <div class="form-row">
               <div class="form-group">
-                <label for="model-license">License Type *</label>
-                <input type="text" id="model-license" required placeholder="MIT, Apache-2.0, etc.">
+                <label for="variant-license">License Type *</label>
+                <input type="text" id="variant-license" required placeholder="MIT, Apache-2.0, etc.">
               </div>
               <div class="form-group">
-                <label for="model-license-uri">License URI</label>
-                <input type="url" id="model-license-uri" placeholder="https://...">
+                <label for="variant-license-uri">License URI</label>
+                <input type="url" id="variant-license-uri" placeholder="https://...">
               </div>
             </div>
             <div class="form-group full-width">
-              <label for="model-license-text">License Text</label>
-              <textarea id="model-license-text" rows="3" placeholder="Full license text (optional)"></textarea>
+              <label for="variant-license-text">License Text</label>
+              <textarea id="variant-license-text" rows="2" placeholder="Full license text (optional)"></textarea>
             </div>
           </fieldset>
           
           <!-- Execution Providers -->
           <fieldset>
             <legend>Execution Providers *</legend>
-            <div class="ep-list" id="ep-list">
+            <div class="ep-list" id="variant-ep-list">
               <div class="ep-item">
-                <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider">
+                <input type="text" class="ep-input" placeholder="e.g., CPUExecutionProvider" value="CPUExecutionProvider">
                 <button type="button" class="btn btn-icon remove-ep">&times;</button>
               </div>
             </div>
-            <button type="button" id="add-ep-btn" class="btn btn-secondary btn-small">+ Add Provider</button>
+            <button type="button" id="add-variant-ep-btn" class="btn btn-secondary btn-small">+ Add Provider</button>
           </fieldset>
           
           <!-- Distribution Type -->
@@ -210,17 +229,17 @@
               <label>Distribution Type</label>
               <div class="radio-group">
                 <label class="radio-label">
-                  <input type="radio" name="dist-type" value="files" checked> Files
+                  <input type="radio" name="variant-dist-type" value="files" checked> Files
                 </label>
                 <label class="radio-label">
-                  <input type="radio" name="dist-type" value="packages"> Packages
+                  <input type="radio" name="variant-dist-type" value="packages"> Packages
                 </label>
               </div>
             </div>
             
             <!-- Files Section -->
-            <div id="files-section" class="dist-section">
-              <div id="files-list" class="files-list">
+            <div id="variant-files-section" class="dist-section">
+              <div id="variant-files-list" class="files-list">
                 <div class="file-item">
                   <input type="text" class="file-name" placeholder="model.onnx" required>
                   <input type="url" class="file-uri" placeholder="https://... (optional)">
@@ -228,12 +247,12 @@
                   <button type="button" class="btn btn-icon remove-file">&times;</button>
                 </div>
               </div>
-              <button type="button" id="add-file-btn" class="btn btn-secondary btn-small">+ Add File</button>
+              <button type="button" id="add-variant-file-btn" class="btn btn-secondary btn-small">+ Add File</button>
             </div>
             
             <!-- Packages Section -->
-            <div id="packages-section" class="dist-section hidden">
-              <div id="packages-list" class="packages-list">
+            <div id="variant-packages-section" class="dist-section hidden">
+              <div id="variant-packages-list" class="packages-list">
                 <div class="package-item">
                   <input type="text" class="package-family" placeholder="Package Family Name" required>
                   <input type="url" class="package-uri" placeholder="https://..." required>
@@ -241,14 +260,14 @@
                   <button type="button" class="btn btn-icon remove-package">&times;</button>
                 </div>
               </div>
-              <button type="button" id="add-package-btn" class="btn btn-secondary btn-small">+ Add Package</button>
+              <button type="button" id="add-variant-package-btn" class="btn btn-secondary btn-small">+ Add Package</button>
             </div>
           </fieldset>
         </form>
       </div>
       <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" id="cancel-model-btn">Cancel</button>
-        <button type="button" class="btn btn-primary" id="save-model-btn">Save Model</button>
+        <button type="button" class="btn btn-secondary" id="cancel-variant-btn">Cancel</button>
+        <button type="button" class="btn btn-primary" id="save-variant-btn">Save Variant</button>
       </div>
     </div>
   </div>
