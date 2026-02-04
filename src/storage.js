@@ -1,5 +1,57 @@
 // Storage Manager - handles localStorage operations
 const STORAGE_KEY = 'winml-catalogs';
+const SAMPLE_INITIALIZED_KEY = 'winml-sample-initialized';
+
+// Sample catalog data for first-time users
+const sampleCatalog = {
+  id: 'sample-catalog-intel',
+  name: 'Sample Intel Models',
+  url: 'https://example.com/models/catalog.json',
+  createdAt: new Date().toISOString(),
+  updatedAt: new Date().toISOString(),
+  content: {
+    models: [
+      {
+        "id": "polite-guard-generic",
+        "name": "polite-guard",
+        "version": "1.0.0",
+        "publisher": "Intel",
+        "executionProviders": [
+          { "name": "CPUExecutionProvider" },
+          { "name": "DmlExecutionProvider" },
+          { "name": "QNNExecutionProvider" }
+        ],
+        "modelSizeBytes": 438000000,
+        "license": "apache-2.0",
+        "licenseUri": "https://huggingface.co/datasets/choosealicense/licenses/blob/main/markdown/apache-2.0.md",
+        "uri": "https://huggingface.co/Intel/polite-guard",
+        "files": [
+          {
+            "name": "model.onnx",
+            "uri": "https://huggingface.co/Intel/polite-guard/resolve/b302b4b49319b6c7fb79dda6607d53526ac3a022/onnx/model.onnx?download=true",
+            "sha256": "DD4BACE681C19F71CFA0C42B2EDE6B49BC53A7B5A16EE8D49F43BED26A9B813B"
+          }
+        ]
+      }
+    ]
+  }
+};
+
+export function initializeWithSampleData() {
+  // Only initialize sample data once per browser
+  const initialized = localStorage.getItem(SAMPLE_INITIALIZED_KEY);
+  if (initialized) return false;
+  
+  const catalogs = loadCatalogs();
+  if (catalogs.length === 0) {
+    saveCatalog(sampleCatalog);
+    localStorage.setItem(SAMPLE_INITIALIZED_KEY, 'true');
+    return true;
+  }
+  
+  localStorage.setItem(SAMPLE_INITIALIZED_KEY, 'true');
+  return false;
+}
 
 export function loadCatalogs() {
   try {

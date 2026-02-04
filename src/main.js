@@ -1,6 +1,6 @@
 // Main Application Entry Point - Model Groups with Variants
 import * as monaco from 'monaco-editor';
-import { loadCatalogs, saveCatalog, deleteCatalog, createNewCatalog, getCatalog } from './storage.js';
+import { loadCatalogs, saveCatalog, deleteCatalog, createNewCatalog, getCatalog, initializeWithSampleData } from './storage.js';
 import { modelCatalogSchema, validateModel, formatBytes } from './schema.js';
 import { generateCodeSample, generatePlainCodeSample } from './codegen.js';
 import { showToast } from './toast.js';
@@ -46,13 +46,21 @@ const elements = {
 
 // Initialize the application
 function init() {
+  // Initialize with sample data for first-time users
+  const sampleAdded = initializeWithSampleData();
+  
   catalogs = loadCatalogs();
   renderCatalogList();
   setupEventListeners();
   initMonacoEditors();
   
-  // Show welcome or last opened catalog
-  showWelcome();
+  // If sample was just added, open it automatically
+  if (sampleAdded && catalogs.length > 0) {
+    showCatalogEditor(catalogs[0].id);
+    showToast('Welcome! We\'ve loaded a sample catalog to get you started.', 'info');
+  } else {
+    showWelcome();
+  }
 }
 
 // Initialize Monaco Editors
